@@ -1,0 +1,343 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // AUTHENTICATION AND PROFILE HELPERS
+    // ==========================================
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function adminPath(uid) {
+      return /databases/$(database)/documents/admins/$(uid);
+    }
+
+    function submissionPath(id) {
+      return /databases/$(database)/documents/submissions/$(id);
+    }
+
+    function privateSubmissionPath(id) {
+      return /databases/$(database)/documents/submissionPrivate/$(id);
+    }
+
+    function hasUserProfile() {
+      return signedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function userProfile() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function hasAdminProfile() {
+      return signedIn() && exists(adminPath(request.auth.uid));
+    }
+
+    function adminProfile() {
+      return get(adminPath(request.auth.uid)).data;
+    }
+
+    function isStudent() {
+      return hasUserProfile()
+        && userProfile().role == 'student';
+    }
+
+    // ==========================================
+    // ADMIN ROLE HELPERS
+    // ==========================================
+
+    function isMainAdmin() {
+      return hasAdminProfile()
+        && adminProfile().role == 'main';
+    }
+
+    function isHallAdmin() {
+      return hasAdminProfile()
+        && adminProfile().role == 'hall';
+    }
+
+    // Support the old hallAcess spelling
+    // temporarily while existing data is migrated.
+    function adminHall() {
+      return 'hallAccess' in adminProfile()
+        ? adminProfile().hallAccess
+        : adminProfile().hallAcess;
+    }
+
+    function canManageHall(hall) {
+      return isMainAdmin()
+        || (isHallAdmin() && adminHall() == hall);
+    }
+
+    // ==========================================
+    // USERS
+    // ==========================================
+
+    match /users/{userId} {
+
+      // Students can read their own profile.
+      // Administrators can read profiles belonging
+      // to halls they are authorised to manage.
+      allow read: if signedIn()
+        && (
+          request.auth.uid == userId
+          || canManageHall(resource.data.assignedHall)
+        );
+
+      // Students can only create their own
+      // student profile during registration.
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'name',
+          'email',
+          'studentNumber',
+          'assignedHall',
+          'role',
+          'lastSubmissionTime',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'name',
+          'email',
+          'studentNumber',
+          'assignedHall',
+          'role',
+          'lastSubmissionTime',
+          'createdAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.studentNumber is string
+        && request.resource.data.studentNumber.size() > 0
+        && request.resource.data.assignedHall in [
+          'Courtenay-Latimer Hall',
+          'Drostdy Hall',
+          'Nelson Mandela Hall',
+          'Allan Webb Hall',
+          'Kimberly Hall',
+          'Hobson Hall',
+          'Hugh Masekela Hall',
+          'Founders Hall',
+          'Lilian Ngoyi Hall',
+          'Desmond Tutu Hall',
+          'Mariam Makeba Hall',
+          "St Mary's Hall",
+          'Solomon Kalushi Mahlangu Hall'
+        ]
+        && request.resource.data.role == 'student'
+        && request.resource.data.lastSubmissionTime == null
+        && request.resource.data.createdAt == request.time;
+
+      // Profiles cannot be modified or deleted
+      // directly by students.
+      allow update, delete: if false;
+    }
+
+    // ==========================================
+    // ADMIN ACCOUNTS
+    // ==========================================
+
+    match /admins/{adminId} {
+
+      // Administrators can read their own record.
+      // Main Admin can read all administrator records.
+      allow read: if signedIn()
+        && (
+          request.auth.uid == adminId
+          || isMainAdmin()
+        );
+
+      // Only an existing Main Admin can
+      // create, update or remove admin accounts.
+      allow create, update, delete: if isMainAdmin();
+    }
+
+    // ==========================================
+    // PUBLIC SUBMISSIONS
+    // ==========================================
+
+    match /submissions/{submissionId} {
+
+      // Students can see active submissions
+      // belonging to their assigned hall.
+      //
+      // Administrators can see all records
+      // belonging to halls they manage,
+      // including soft-deleted submissions.
+      allow read: if signedIn()
+        && (
+          (
+            isStudent()
+            && resource.data.hall == userProfile().assignedHall
+            && !resource.data.keys().hasAny([
+            'userId',
+            'userDisplayName'
+            ])
+            && resource.data.isDeleted == false
+          )
+          || canManageHall(resource.data.hall)
+        );
+
+      // A student creates a public submission
+      // and its private ownership record together
+      // in one Firestore batch.
+      allow create: if isStudent()
+        && request.resource.data.keys().hasAll([
+          'id',
+          'hall',
+          'type',
+          'title',
+          'description',
+          'timestamp',
+          'isSeen',
+          'isReviewed',
+          'adminResponse',
+          'isDeleted',
+          'deletedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'id',
+          'hall',
+          'type',
+          'title',
+          'description',
+          'timestamp',
+          'isSeen',
+          'isReviewed',
+          'adminResponse',
+          'isDeleted',
+          'deletedAt'
+        ])
+        && request.resource.data.id == submissionId
+        && request.resource.data.hall == userProfile().assignedHall
+        && request.resource.data.type is string
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 150
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 5000
+        && request.resource.data.timestamp == request.time
+        && request.resource.data.isSeen == false
+        && request.resource.data.isReviewed == false
+        && request.resource.data.adminResponse == ''
+        && request.resource.data.isDeleted == false
+        && request.resource.data.deletedAt == null
+
+        // Verify the matching private ownership
+        // document will exist after the batch.
+        && existsAfter(privateSubmissionPath(submissionId))
+        && getAfter(privateSubmissionPath(submissionId)).data.ownerUid
+          == request.auth.uid;
+
+      // Students cannot edit submissions.
+      // They can only mark their own submission
+      // as deleted.
+
+
+
+allow update: if (
+
+  // Students may only soft-delete their own submissions.
+  (
+    signedIn()
+    && isStudent()
+    && resource.data.hall == userProfile().assignedHall
+    && resource.data.isDeleted == false
+    && exists(privateSubmissionPath(submissionId))
+    && get(privateSubmissionPath(submissionId)).data.ownerUid
+      == request.auth.uid
+    && request.resource.data.diff(resource.data)
+      .affectedKeys().hasOnly([
+        'isDeleted',
+        'deletedAt'
+      ])
+    && request.resource.data.isDeleted == true
+    && request.resource.data.deletedAt == request.time
+  )
+
+  ||
+
+  // Administrators may update feedback status
+  // and provide responses within their authorised hall.
+  (
+    signedIn()
+    && canManageHall(resource.data.hall)
+    && request.resource.data.diff(resource.data)
+      .affectedKeys().hasOnly([
+        'isSeen',
+        'isReviewed',
+        'adminResponse'
+      ])
+    && request.resource.data.isSeen is bool
+    && request.resource.data.isReviewed is bool
+    && request.resource.data.adminResponse is string
+    && request.resource.data.adminResponse.size() <= 5000
+  )
+);
+
+
+      allow delete: if false;
+    }
+
+    // ==========================================
+    // PRIVATE SUBMISSION OWNERSHIP
+    // ==========================================
+
+    match /submissionPrivate/{submissionId} {
+
+      // The original student can read their own
+      // ownership record.
+      //
+      // Administrators can read it when authorised
+      // to manage the submission's hall.
+      allow read: if signedIn()
+        && (
+          resource.data.ownerUid == request.auth.uid
+          || (
+            exists(submissionPath(submissionId))
+            && canManageHall(
+              get(submissionPath(submissionId)).data.hall
+            )
+          )
+        );
+
+      // Private records are created together with
+      // their corresponding public submission.
+      allow create: if signedIn()
+        && isStudent()
+        && request.resource.data.keys().hasAll([
+          'submissionId',
+          'ownerUid',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'submissionId',
+          'ownerUid',
+          'createdAt'
+        ])
+        && request.resource.data.submissionId == submissionId
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && existsAfter(submissionPath(submissionId))
+        && getAfter(submissionPath(submissionId)).data.hall
+          == userProfile().assignedHall;
+
+      // Ownership records must remain intact
+      // for auditing and record-keeping.
+      allow update, delete: if false;
+    }
+  }
+}

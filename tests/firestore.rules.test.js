@@ -1,0 +1,547 @@
+
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} from '@firebase/rules-unit-testing';
+
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  writeBatch,
+  serverTimestamp,
+} from 'firebase/firestore';
+
+// ==========================================
+// CONFIGURATION
+// ==========================================
+
+const PROJECT_ID = 'dh-application';
+
+const SK_HALL = 'Solomon Kalushi Mahlangu Hall';
+const NM_HALL = 'Nelson Mandela Hall';
+
+const currentDirectory = path.dirname(
+  fileURLToPath(import.meta.url)
+);
+
+let testEnv;
+
+let studentDb;
+let peerStudentDb;
+
+let hallAdminDb;
+let mainAdminDb;
+let unauthenticatedDb;
+
+// ==========================================
+// TEST SETUP
+// ==========================================
+
+before(async () => {
+  const rules = await readFile(
+    path.join(currentDirectory, '..', 'firestore.rules'),
+    'utf8'
+  );
+
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+
+    firestore: {
+      host: '127.0.0.1',
+      port: 8080,
+      rules,
+    },
+  });
+});
+
+function createStudentProfile(uid, hall) {
+  return {
+    uid,
+    name: 'Test Student',
+    email: `${uid}@example.com`,
+    studentNumber: 'G2600001',
+    assignedHall: hall,
+    role: 'student',
+    lastSubmissionTime: null,
+    createdAt: new Date(),
+  };
+}
+
+function createSubmission(id, hall, isDeleted = false) {
+  const date = new Date('2026-01-01T12:00:00Z');
+
+  return {
+    id,
+    hall,
+    type: 'Concern',
+    title: 'Food quality',
+    description: 'Test feedback',
+    timestamp: date,
+    isSeen: false,
+    isReviewed: false,
+    adminResponse: '',
+    isDeleted,
+    deletedAt: isDeleted ? date : null,
+  };
+}
+
+async function seedTestData() {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const batch = writeBatch(db);
+
+    // Student profiles
+    batch.set(
+      doc(db, 'users', 'student-sk'),
+      createStudentProfile('student-sk', SK_HALL)
+    );
+
+    batch.set(
+      doc(db, 'users', 'student-peer'),
+      createStudentProfile('student-peer', SK_HALL)
+    );
+
+    batch.set(
+      doc(db, 'users', 'student-nm'),
+      createStudentProfile('student-nm', NM_HALL)
+    );
+
+    // Administrator profiles
+    batch.set(doc(db, 'admins', 'main-admin'), {
+      role: 'main',
+    });
+
+    batch.set(doc(db, 'admins', 'hall-admin-sk'), {
+      role: 'hall',
+      hallAccess: SK_HALL,
+    });
+
+    // Existing legacy spelling
+    batch.set(doc(db, 'admins', 'hall-admin-nm'), {
+      role: 'hall',
+      hallAcess: NM_HALL,
+    });
+
+    // Public submissions
+    batch.set(
+      doc(db, 'submissions', 'sk-1'),
+      createSubmission('sk-1', SK_HALL)
+    );
+
+    batch.set(
+      doc(db, 'submissions', 'sk-deleted'),
+      createSubmission('sk-deleted', SK_HALL, true)
+    );
+
+    batch.set(
+      doc(db, 'submissions', 'nm-1'),
+      createSubmission('nm-1', NM_HALL)
+    );
+
+    // Legacy submission containing identifying fields.
+// Students must not be able to read this record.
+batch.set(doc(db, 'submissions', 'sk-legacy'), {
+  id: 'sk-legacy',
+  hall: SK_HALL,
+  type: 'Concern',
+  title: 'Legacy food complaint',
+  description: 'Historical feedback from the old application.',
+  timestamp: new Date('2026-01-01T12:00:00Z'),
+  isSeen: false,
+  isReviewed: false,
+  adminResponse: '',
+  userId: 'student-sk',
+  userDisplayName: 'Test Student',
+});
+
+
+
+    // Private ownership records
+    batch.set(doc(db, 'submissionPrivate', 'sk-1'), {
+      submissionId: 'sk-1',
+      ownerUid: 'student-sk',
+      createdAt: new Date(),
+    });
+
+    batch.set(doc(db, 'submissionPrivate', 'sk-deleted'), {
+      submissionId: 'sk-deleted',
+      ownerUid: 'student-sk',
+      createdAt: new Date(),
+    });
+
+    batch.set(doc(db, 'submissionPrivate', 'nm-1'), {
+      submissionId: 'nm-1',
+      ownerUid: 'student-nm',
+      createdAt: new Date(),
+    });
+
+    await batch.commit();
+  });
+}
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+
+  await seedTestData();
+
+  // Student accounts
+  studentDb = testEnv
+    .authenticatedContext('student-sk')
+    .firestore();
+
+  peerStudentDb = testEnv
+    .authenticatedContext('student-peer')
+    .firestore();
+
+
+
+  // Administrator accounts
+  hallAdminDb = testEnv
+    .authenticatedContext('hall-admin-sk')
+    .firestore();
+
+  mainAdminDb = testEnv
+    .authenticatedContext('main-admin')
+    .firestore();
+
+  unauthenticatedDb = testEnv
+    .unauthenticatedContext()
+    .firestore();
+});
+
+after(async () => {
+  await testEnv.cleanup();
+});
+
+// ==========================================
+// STUDENT ACCESS TESTS
+// ==========================================
+
+test('Student can read submissions from their own hall', async () => {
+  await assertSucceeds(
+    getDoc(doc(studentDb, 'submissions', 'sk-1'))
+  );
+});
+
+test('Student cannot read submissions from another hall', async () => {
+  await assertFails(
+    getDoc(doc(studentDb, 'submissions', 'nm-1'))
+  );
+});
+
+test('Student cannot read soft-deleted submissions', async () => {
+  await assertFails(
+    getDoc(doc(studentDb, 'submissions', 'sk-deleted'))
+  );
+});
+
+test('Student hall feed query must include the hall and deletion filters', async () => {
+  const feedQuery = query(
+    collection(studentDb, 'submissions'),
+    where('hall', '==', SK_HALL),
+    where('isDeleted', '==', false)
+  );
+
+  const result = await assertSucceeds(
+    getDocs(feedQuery)
+  );
+
+  assert.equal(result.size, 1);
+
+  // An unrestricted query must be rejected.
+  await assertFails(
+    getDocs(collection(studentDb, 'submissions'))
+  );
+});
+
+    test('Student cannot read legacy submissions containing identity fields', async () => {
+  await assertFails(
+    getDoc(doc(studentDb, 'submissions', 'sk-legacy'))
+  );
+});
+
+test('Hall Admin can still read legacy submissions for record keeping', async () => {
+  await assertSucceeds(
+    getDoc(doc(hallAdminDb, 'submissions', 'sk-legacy'))
+  );
+});
+
+
+
+
+
+
+
+
+
+// ==========================================
+// PROFILE AND PRIVACY TESTS
+// ==========================================
+
+test('Student can read their own profile', async () => {
+  await assertSucceeds(
+    getDoc(doc(studentDb, 'users', 'student-sk'))
+  );
+});
+
+test('Student cannot read another student profile', async () => {
+  await assertFails(
+    getDoc(doc(studentDb, 'users', 'student-peer'))
+  );
+});
+
+test('Student can read their own private ownership record', async () => {
+  await assertSucceeds(
+    getDoc(doc(studentDb, 'submissionPrivate', 'sk-1'))
+  );
+});
+
+test('Student cannot read another students private ownership record', async () => {
+  await assertFails(
+    getDoc(doc(peerStudentDb, 'submissionPrivate', 'sk-1'))
+  );
+});
+
+
+
+test('Student can view another students public feedback without seeing their identity', async () => {
+  const result = await assertSucceeds(
+    getDoc(doc(peerStudentDb, 'submissions', 'sk-1'))
+  );
+
+  const submission = result.data();
+
+  assert.equal(submission.title, 'Food quality');
+  assert.equal('userId' in submission, false);
+  assert.equal('userDisplayName' in submission, false);
+
+  await assertFails(
+    getDoc(doc(peerStudentDb, 'submissionPrivate', 'sk-1'))
+  );
+});
+
+// ==========================================
+// STUDENT SUBMISSION CONTROL
+// ==========================================
+
+test('Student cannot edit an existing submission', async () => {
+  await assertFails(
+    updateDoc(doc(studentDb, 'submissions', 'sk-1'), {
+      title: 'Changed title',
+    })
+  );
+});
+
+test('Student cannot permanently delete a submission', async () => {
+  await assertFails(
+    deleteDoc(doc(studentDb, 'submissions', 'sk-1'))
+  );
+});
+
+test('Student can soft-delete their own submission', async () => {
+  await assertSucceeds(
+    updateDoc(doc(studentDb, 'submissions', 'sk-1'), {
+      isDeleted: true,
+      deletedAt: serverTimestamp(),
+    })
+  );
+
+  // The student should no longer see it.
+  await assertFails(
+    getDoc(doc(studentDb, 'submissions', 'sk-1'))
+  );
+
+  // The Hall Admin should still see the record.
+  await assertSucceeds(
+    getDoc(doc(hallAdminDb, 'submissions', 'sk-1'))
+  );
+});
+
+test('Student cannot soft-delete another students submission', async () => {
+  await assertFails(
+    updateDoc(doc(peerStudentDb, 'submissions', 'sk-1'), {
+      isDeleted: true,
+      deletedAt: serverTimestamp(),
+    })
+  );
+});
+
+// ==========================================
+// ADMINISTRATOR PERMISSION TESTS
+// ==========================================
+
+test('Hall Admin can update submissions in their assigned hall', async () => {
+  await assertSucceeds(
+    updateDoc(doc(hallAdminDb, 'submissions', 'sk-1'), {
+      isSeen: true,
+      isReviewed: true,
+      adminResponse: 'Thank you for your feedback.',
+    })
+  );
+});
+
+test('Hall Admin cannot update submissions from another hall', async () => {
+  await assertFails(
+    updateDoc(doc(hallAdminDb, 'submissions', 'nm-1'), {
+      isSeen: true,
+    })
+  );
+});
+
+test('Main Admin can update submissions from any hall', async () => {
+  await assertSucceeds(
+    updateDoc(doc(mainAdminDb, 'submissions', 'nm-1'), {
+      isSeen: true,
+      isReviewed: true,
+      adminResponse: 'Under investigation.',
+    })
+  );
+});
+
+test('Hall Admin can read private records in their assigned hall', async () => {
+  await assertSucceeds(
+    getDoc(doc(hallAdminDb, 'submissionPrivate', 'sk-1'))
+  );
+
+  await assertFails(
+    getDoc(doc(hallAdminDb, 'submissionPrivate', 'nm-1'))
+  );
+});
+
+// ==========================================
+// REGISTRATION TESTS
+// ==========================================
+
+test('New student can create a valid student profile', async () => {
+  const newStudentDb = testEnv
+    .authenticatedContext('new-student', {
+      email: 'newstudent@example.com',
+    })
+    .firestore();
+
+  await assertSucceeds(
+    setDoc(doc(newStudentDb, 'users', 'new-student'), {
+      uid: 'new-student',
+      name: 'New Student',
+      email: 'newstudent@example.com',
+      studentNumber: 'G2699999',
+      assignedHall: SK_HALL,
+      role: 'student',
+      lastSubmissionTime: null,
+      createdAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Student cannot register with an administrator role', async () => {
+  const attackerDb = testEnv
+    .authenticatedContext('attacker', {
+      email: 'attacker@example.com',
+    })
+    .firestore();
+
+  await assertFails(
+    setDoc(doc(attackerDb, 'users', 'attacker'), {
+      uid: 'attacker',
+      name: 'Attacker',
+      email: 'attacker@example.com',
+      studentNumber: 'G2600000',
+      assignedHall: SK_HALL,
+      role: 'main',
+      lastSubmissionTime: null,
+      createdAt: serverTimestamp(),
+    })
+  );
+});
+
+// ==========================================
+// ATOMIC SUBMISSION CREATION
+// ==========================================
+
+test('Student can create public and private records together', async () => {
+  const batch = writeBatch(studentDb);
+
+  batch.set(doc(studentDb, 'submissions', 'new-submission'), {
+    id: 'new-submission',
+    hall: SK_HALL,
+    type: 'Concern',
+    title: 'Food temperature',
+    description: 'The food was cold.',
+    timestamp: serverTimestamp(),
+    isSeen: false,
+    isReviewed: false,
+    adminResponse: '',
+    isDeleted: false,
+    deletedAt: null,
+  });
+
+  batch.set(
+    doc(studentDb, 'submissionPrivate', 'new-submission'),
+    {
+      submissionId: 'new-submission',
+      ownerUid: 'student-sk',
+      createdAt: serverTimestamp(),
+    }
+  );
+
+  await assertSucceeds(batch.commit());
+});
+
+
+
+test('Student cannot include identifying information in public submissions', async () => {
+  const batch = writeBatch(studentDb);
+
+  batch.set(doc(studentDb, 'submissions', 'identity-attempt'), {
+    id: 'identity-attempt',
+    hall: SK_HALL,
+    type: 'Concern',
+    title: 'Test complaint',
+    description: 'Testing privacy protection.',
+    timestamp: serverTimestamp(),
+    isSeen: false,
+    isReviewed: false,
+    adminResponse: '',
+    isDeleted: false,
+    deletedAt: null,
+    userId: 'student-sk',
+    userDisplayName: 'Test Student',
+  });
+
+  batch.set(
+    doc(studentDb, 'submissionPrivate', 'identity-attempt'),
+    {
+      submissionId: 'identity-attempt',
+      ownerUid: 'student-sk',
+      createdAt: serverTimestamp(),
+    }
+  );
+
+  await assertFails(batch.commit());
+});
+
+
+
+// ==========================================
+// AUTHENTICATION TEST
+// ==========================================
+
+test('Unauthenticated user cannot read submissions', async () => {
+  await assertFails(
+    getDoc(doc(unauthenticatedDb, 'submissions', 'sk-1'))
+  );
+});
