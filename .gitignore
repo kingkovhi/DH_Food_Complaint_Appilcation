@@ -27,3 +27,13 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+
+
+
+# Local Firebase credentials
+/secrets/
+*.pem
+*-service-account*.json
+
+# Local Firestore backups
+/backups/

@@ -422,6 +422,80 @@ test('Hall Admin can read private records in their assigned hall', async () => {
   );
 });
 
+
+
+// ==========================================
+// HALL ADMIN ACCOUNT SECURITY TESTS
+// ==========================================
+
+test('Main Admin can create a valid Hall Admin profile', async () => {
+  await assertSucceeds(
+    setDoc(doc(mainAdminDb, 'admins', 'new-hall-admin'), {
+      role: 'hall',
+      hallAccess: SK_HALL,
+    })
+  );
+});
+
+test('Main Admin cannot create another Main Admin', async () => {
+  await assertFails(
+    setDoc(doc(mainAdminDb, 'admins', 'second-main-admin'), {
+      role: 'main',
+    })
+  );
+});
+
+test('Main Admin cannot assign an invalid dining hall', async () => {
+  await assertFails(
+    setDoc(doc(mainAdminDb, 'admins', 'invalid-hall-admin'), {
+      role: 'hall',
+      hallAccess: 'Invalid Dining Hall',
+    })
+  );
+});
+
+test('Student cannot create a Hall Admin profile', async () => {
+  await assertFails(
+    setDoc(doc(studentDb, 'admins', 'fake-hall-admin'), {
+      role: 'hall',
+      hallAccess: SK_HALL,
+    })
+  );
+});
+
+test('Hall Admin cannot create another administrator', async () => {
+  await assertFails(
+    setDoc(doc(hallAdminDb, 'admins', 'another-admin'), {
+      role: 'hall',
+      hallAccess: SK_HALL,
+    })
+  );
+});
+
+test('Main Admin can update an existing Hall Admin profile', async () => {
+  await assertSucceeds(
+    updateDoc(doc(mainAdminDb, 'admins', 'hall-admin-sk'), {
+      role: 'hall',
+      hallAccess: NM_HALL,
+    })
+  );
+});
+
+test('Main Admin can delete a Hall Admin profile', async () => {
+  await assertSucceeds(
+    deleteDoc(doc(mainAdminDb, 'admins', 'hall-admin-sk'))
+  );
+});
+
+test('Main Admin cannot delete their own administrator profile', async () => {
+  await assertFails(
+    deleteDoc(doc(mainAdminDb, 'admins', 'main-admin'))
+  );
+});
+
+
+
+
 // ==========================================
 // REGISTRATION TESTS
 // ==========================================
