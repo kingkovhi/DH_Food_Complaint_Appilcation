@@ -42,7 +42,6 @@ let testEnv;
 
 let studentDb;
 let peerStudentDb;
-
 let hallAdminDb;
 let mainAdminDb;
 let unauthenticatedDb;
@@ -59,7 +58,6 @@ before(async () => {
 
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-
     firestore: {
       host: '127.0.0.1',
       port: 8080,
@@ -128,6 +126,8 @@ async function seedTestData() {
     batch.set(doc(db, 'admins', 'hall-admin-sk'), {
       role: 'hall',
       hallAccess: SK_HALL,
+      email: 'halladminsk@example.com',
+      createdAt: new Date(),
     });
 
     // Existing legacy spelling
@@ -153,22 +153,20 @@ async function seedTestData() {
     );
 
     // Legacy submission containing identifying fields.
-// Students must not be able to read this record.
-batch.set(doc(db, 'submissions', 'sk-legacy'), {
-  id: 'sk-legacy',
-  hall: SK_HALL,
-  type: 'Concern',
-  title: 'Legacy food complaint',
-  description: 'Historical feedback from the old application.',
-  timestamp: new Date('2026-01-01T12:00:00Z'),
-  isSeen: false,
-  isReviewed: false,
-  adminResponse: '',
-  userId: 'student-sk',
-  userDisplayName: 'Test Student',
-});
-
-
+    // Students must not be able to read this record.
+    batch.set(doc(db, 'submissions', 'sk-legacy'), {
+      id: 'sk-legacy',
+      hall: SK_HALL,
+      type: 'Concern',
+      title: 'Legacy food complaint',
+      description: 'Historical feedback from the old application.',
+      timestamp: new Date('2026-01-01T12:00:00Z'),
+      isSeen: false,
+      isReviewed: false,
+      adminResponse: '',
+      userId: 'student-sk',
+      userDisplayName: 'Test Student',
+    });
 
     // Private ownership records
     batch.set(doc(db, 'submissionPrivate', 'sk-1'), {
@@ -195,7 +193,6 @@ batch.set(doc(db, 'submissions', 'sk-legacy'), {
 
 beforeEach(async () => {
   await testEnv.clearFirestore();
-
   await seedTestData();
 
   // Student accounts
@@ -206,8 +203,6 @@ beforeEach(async () => {
   peerStudentDb = testEnv
     .authenticatedContext('student-peer')
     .firestore();
-
-
 
   // Administrator accounts
   hallAdminDb = testEnv
@@ -268,7 +263,7 @@ test('Student hall feed query must include the hall and deletion filters', async
   );
 });
 
-    test('Student cannot read legacy submissions containing identity fields', async () => {
+test('Student cannot read legacy submissions containing identity fields', async () => {
   await assertFails(
     getDoc(doc(studentDb, 'submissions', 'sk-legacy'))
   );
@@ -279,14 +274,6 @@ test('Hall Admin can still read legacy submissions for record keeping', async ()
     getDoc(doc(hallAdminDb, 'submissions', 'sk-legacy'))
   );
 });
-
-
-
-
-
-
-
-
 
 // ==========================================
 // PROFILE AND PRIVACY TESTS
@@ -315,8 +302,6 @@ test('Student cannot read another students private ownership record', async () =
     getDoc(doc(peerStudentDb, 'submissionPrivate', 'sk-1'))
   );
 });
-
-
 
 test('Student can view another students public feedback without seeing their identity', async () => {
   const result = await assertSucceeds(
@@ -422,8 +407,6 @@ test('Hall Admin can read private records in their assigned hall', async () => {
   );
 });
 
-
-
 // ==========================================
 // HALL ADMIN ACCOUNT SECURITY TESTS
 // ==========================================
@@ -433,6 +416,8 @@ test('Main Admin can create a valid Hall Admin profile', async () => {
     setDoc(doc(mainAdminDb, 'admins', 'new-hall-admin'), {
       role: 'hall',
       hallAccess: SK_HALL,
+      email: 'newadmin@example.com',
+      createdAt: serverTimestamp(),
     })
   );
 });
@@ -450,6 +435,8 @@ test('Main Admin cannot assign an invalid dining hall', async () => {
     setDoc(doc(mainAdminDb, 'admins', 'invalid-hall-admin'), {
       role: 'hall',
       hallAccess: 'Invalid Dining Hall',
+      email: 'invalid@example.com',
+      createdAt: serverTimestamp(),
     })
   );
 });
@@ -459,6 +446,8 @@ test('Student cannot create a Hall Admin profile', async () => {
     setDoc(doc(studentDb, 'admins', 'fake-hall-admin'), {
       role: 'hall',
       hallAccess: SK_HALL,
+      email: 'fakeadmin@example.com',
+      createdAt: serverTimestamp(),
     })
   );
 });
@@ -468,6 +457,8 @@ test('Hall Admin cannot create another administrator', async () => {
     setDoc(doc(hallAdminDb, 'admins', 'another-admin'), {
       role: 'hall',
       hallAccess: SK_HALL,
+      email: 'anotheradmin@example.com',
+      createdAt: serverTimestamp(),
     })
   );
 });
@@ -475,7 +466,6 @@ test('Hall Admin cannot create another administrator', async () => {
 test('Main Admin can update an existing Hall Admin profile', async () => {
   await assertSucceeds(
     updateDoc(doc(mainAdminDb, 'admins', 'hall-admin-sk'), {
-      role: 'hall',
       hallAccess: NM_HALL,
     })
   );
@@ -492,9 +482,6 @@ test('Main Admin cannot delete their own administrator profile', async () => {
     deleteDoc(doc(mainAdminDb, 'admins', 'main-admin'))
   );
 });
-
-
-
 
 // ==========================================
 // REGISTRATION TESTS
@@ -575,8 +562,6 @@ test('Student can create public and private records together', async () => {
   await assertSucceeds(batch.commit());
 });
 
-
-
 test('Student cannot include identifying information in public submissions', async () => {
   const batch = writeBatch(studentDb);
 
@@ -607,8 +592,6 @@ test('Student cannot include identifying information in public submissions', asy
 
   await assertFails(batch.commit());
 });
-
-
 
 // ==========================================
 // AUTHENTICATION TEST

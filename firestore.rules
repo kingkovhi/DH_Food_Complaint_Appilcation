@@ -149,55 +149,92 @@ service cloud.firestore {
     // ADMIN ACCOUNTS
     // ==========================================
 
-    match /admins/{adminId} {
+   match /admins/{adminId} {
 
-      // Administrators can read their own record.
-      // Main Admin can read all administrator records.
-      allow read: if signedIn()
-        && (
-          request.auth.uid == adminId
-          || isMainAdmin()
-        );
+  // Administrators can read their own record.
+  // Main Admin can read all administrator records.
+  allow read: if signedIn()
+    && (
+      request.auth.uid == adminId
+      || isMainAdmin()
+    );
 
-      // Only an existing Main Admin can
-      // create, update or remove admin accounts.
-      
+  // Main Admin can create valid Hall Admin profiles.
+  allow create: if isMainAdmin()
+    && request.resource.data.keys().hasAll([
+      'role',
+      'hallAccess',
+      'email',
+      'createdAt'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'role',
+      'hallAccess',
+      'email',
+      'createdAt'
+    ])
+    && request.resource.data.role == 'hall'
+    && request.resource.data.hallAccess is string
+    && request.resource.data.hallAccess in [
+      'Courtenay-Latimer Hall',
+      'Drostdy Hall',
+      'Nelson Mandela Hall',
+      'Allan Webb Hall',
+      'Kimberly Hall',
+      'Hobson Hall',
+      'Hugh Masekela Hall',
+      'Founders Hall',
+      'Lilian Ngoyi Hall',
+      'Desmond Tutu Hall',
+      'Mariam Makeba Hall',
+      "St Mary's Hall",
+      'Solomon Kalushi Mahlangu Hall'
+    ]
+    && request.resource.data.email is string
+    && request.resource.data.email.size() > 0
+    && request.resource.data.createdAt == request.time;
 
+  // Main Admin can change a Hall Admin's assigned hall.
+  // Email and creation date must remain unchanged.
+  allow update: if isMainAdmin()
+    && resource.data.role == 'hall'
+    && request.resource.data.keys().hasAll([
+      'role',
+      'hallAccess',
+      'email',
+      'createdAt'
+    ])
+    && request.resource.data.keys().hasOnly([
+      'role',
+      'hallAccess',
+      'email',
+      'createdAt'
+    ])
+    && request.resource.data.role == 'hall'
+    && request.resource.data.hallAccess is string
+    && request.resource.data.hallAccess in [
+      'Courtenay-Latimer Hall',
+      'Drostdy Hall',
+      'Nelson Mandela Hall',
+      'Allan Webb Hall',
+      'Kimberly Hall',
+      'Hobson Hall',
+      'Hugh Masekela Hall',
+      'Founders Hall',
+      'Lilian Ngoyi Hall',
+      'Desmond Tutu Hall',
+      'Mariam Makeba Hall',
+      "St Mary's Hall",
+      'Solomon Kalushi Mahlangu Hall'
+    ]
+    && request.resource.data.email == resource.data.email
+    && request.resource.data.createdAt == resource.data.createdAt;
 
-      // Main Admin can create and update Hall Admin accounts.
-allow create, update: if isMainAdmin()
-  && request.resource.data.keys().hasAll([
-    'role',
-    'hallAccess'
-  ])
-  && request.resource.data.keys().hasOnly([
-    'role',
-    'hallAccess'
-  ])
-  && request.resource.data.role == 'hall'
-  && request.resource.data.hallAccess is string
-  && request.resource.data.hallAccess in [
-    'Courtenay-Latimer Hall',
-    'Drostdy Hall',
-    'Nelson Mandela Hall',
-    'Allan Webb Hall',
-    'Kimberly Hall',
-    'Hobson Hall',
-    'Hugh Masekela Hall',
-    'Founders Hall',
-    'Lilian Ngoyi Hall',
-    'Desmond Tutu Hall',
-    'Mariam Makeba Hall',
-    "St Mary's Hall",
-    'Solomon Kalushi Mahlangu Hall'
-  ];
-
-// Main Admin can delete Hall Admin profiles,
-// but cannot delete the Main Admin profile.
-allow delete: if isMainAdmin()
-  && resource.data.role == 'hall';
-  
-    }
+  // Main Admin can delete Hall Admin profiles,
+  // but cannot delete Main Admin profiles.
+  allow delete: if isMainAdmin()
+    && resource.data.role == 'hall';
+}
 
     // ==========================================
     // PUBLIC SUBMISSIONS
