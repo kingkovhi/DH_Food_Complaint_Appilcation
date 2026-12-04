@@ -1,11 +1,14 @@
 
 import { initializeApp, deleteApp } from 'firebase/app';
+
 import {
   getAuth,
   createUserWithEmailAndPassword,
   deleteUser,
   sendPasswordResetEmail,
+  connectAuthEmulator,
 } from 'firebase/auth';
+
 import {
   doc,
   setDoc,
@@ -36,6 +39,14 @@ export async function createHallAdmin(email, hallAccess) {
 
     const secondaryAuth = getAuth(secondaryApp);
 
+    // Use the local Authentication Emulator during testing
+    if (import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true') {
+      connectAuthEmulator(
+        secondaryAuth,
+        'http://127.0.0.1:9099'
+      );
+    }
+
     const userCredential = await createUserWithEmailAndPassword(
       secondaryAuth,
       email,
@@ -53,7 +64,6 @@ export async function createHallAdmin(email, hallAccess) {
 
     profileCreated = true;
 
-    // Email failure must not remove an otherwise valid account.
     let passwordResetEmailSent = true;
 
     try {
@@ -70,8 +80,6 @@ export async function createHallAdmin(email, hallAccess) {
       passwordResetEmailSent,
     };
   } catch (error) {
-    // Only remove the Auth account if its Firestore profile
-    // was not successfully created.
     if (secondaryUser && !profileCreated) {
       try {
         await deleteUser(secondaryUser);

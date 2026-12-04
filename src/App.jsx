@@ -6,6 +6,7 @@ import Register from './pages/Register';
 
 import MainAdminDashboard from './pages/dashboards/MainAdminDashboard';
 import HallAdminDashboard from './pages/dashboards/HallAdminDashboard';
+import StudentDashboard from './pages/dashboards/StudentDashboard';
 
 import { useAuth } from './contexts/useAuth';
 import { logoutUser } from './services/authService';
@@ -70,15 +71,11 @@ function App() {
     // Student
     if (profile.role === 'student') {
       return (
-        <main>
-          <h1>Campus Food Voice</h1>
-          <h2>Student Dashboard</h2>
-
-          <p>Email: {currentUser.email}</p>
-          <p>Dining hall: {profile.assignedHall}</p>
-
-          <button onClick={logoutUser}>Logout</button>
-        </main>
+        <StudentDashboard
+          currentUser={currentUser}
+          profile={profile}
+          onLogout={logoutUser}
+        />
       );
     }
 

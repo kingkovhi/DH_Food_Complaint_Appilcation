@@ -1,7 +1,19 @@
 
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  initializeApp,
+  getApps,
+  getApp,
+} from 'firebase/app';
+
+import {
+  getAuth,
+  connectAuthEmulator,
+} from 'firebase/auth';
+
+import {
+  getFirestore,
+  connectFirestoreEmulator,
+} from 'firebase/firestore';
 
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -12,12 +24,33 @@ export const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
-// Primary Firebase application
+// Initialise the Firebase application
 const app = getApps().length === 0
   ? initializeApp(firebaseConfig)
   : getApp();
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+
+// Select local emulators when the environment variable is enabled
+const useEmulators =
+  import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+
+if (useEmulators) {
+  connectAuthEmulator(
+    auth,
+    'http://127.0.0.1:9099'
+  );
+
+  connectFirestoreEmulator(
+    db,
+    '127.0.0.1',
+    8080
+  );
+
+  console.log('Connected to local Firebase emulators.');
+} else {
+  console.log('Connected to live Firebase project:', firebaseConfig.projectId);
+}
 
 export default app;

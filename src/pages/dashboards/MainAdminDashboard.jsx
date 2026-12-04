@@ -2,15 +2,16 @@
 import CreateHallAdmin from '../../components/admin/CreateHallAdmin.jsx';
 import HallAdminList from '../../components/admin/HallAdminList.jsx';
 
-
-
-
 function MainAdminDashboard({ currentUser, onLogout }) {
   return (
     <main>
       <header>
         <h1>Campus Food Voice</h1>
         <p>Main Administrator Dashboard</p>
+
+        <button onClick={onLogout}>
+          Logout
+        </button>
       </header>
 
       <section>
@@ -36,9 +37,8 @@ function MainAdminDashboard({ currentUser, onLogout }) {
       <CreateHallAdmin />
 
       <hr />
-     <HallAdminList />
-     
-      <button onClick={onLogout}>Logout</button>
+
+      <HallAdminList />
     </main>
   );
 }
