@@ -3,7 +3,9 @@ import { useState } from 'react';
 
 import Login from './pages/Login';
 import Register from './pages/Register';
+
 import MainAdminDashboard from './pages/dashboards/MainAdminDashboard';
+import HallAdminDashboard from './pages/dashboards/HallAdminDashboard';
 
 import { useAuth } from './contexts/useAuth';
 import { logoutUser } from './services/authService';
@@ -22,37 +24,29 @@ function App() {
     return <p>Loading Campus Food Voice...</p>;
   }
 
-  // Authenticated account
+  // Authenticated users
   if (currentUser) {
-
     if (profileError) {
       return (
         <main>
           <h1>Campus Food Voice</h1>
           <p>{profileError}</p>
-
-          <button onClick={logoutUser}>
-            Logout
-          </button>
+          <button onClick={logoutUser}>Logout</button>
         </main>
       );
     }
 
-    // Wait until the Firestore profile is available.
     if (!profile) {
       return (
         <main>
           <h1>Campus Food Voice</h1>
           <p>Loading your account profile...</p>
-
-          <button onClick={logoutUser}>
-            Logout
-          </button>
+          <button onClick={logoutUser}>Logout</button>
         </main>
       );
     }
 
-    // Main Administrator Dashboard
+    // Main Administrator
     if (profile.role === 'main') {
       return (
         <MainAdminDashboard
@@ -62,41 +56,42 @@ function App() {
       );
     }
 
-    // Temporary screen for Students and Hall Admins
-    const roleNames = {
-      student: 'Student',
-      hall: 'Hall Administrator',
-      main: 'Main Administrator',
-    };
+    // Hall Administrator
+    if (profile.role === 'hall') {
+      return (
+        <HallAdminDashboard
+          currentUser={currentUser}
+          profile={profile}
+          onLogout={logoutUser}
+        />
+      );
+    }
+
+    // Student
+    if (profile.role === 'student') {
+      return (
+        <main>
+          <h1>Campus Food Voice</h1>
+          <h2>Student Dashboard</h2>
+
+          <p>Email: {currentUser.email}</p>
+          <p>Dining hall: {profile.assignedHall}</p>
+
+          <button onClick={logoutUser}>Logout</button>
+        </main>
+      );
+    }
 
     return (
       <main>
         <h1>Campus Food Voice</h1>
-
-        <h2>Account information</h2>
-
-        <p>Email: {currentUser.email}</p>
-
-        <p>
-          Account type: {roleNames[profile.role] || 'Unknown'}
-        </p>
-
-        {profile.role === 'student' && (
-          <p>Dining hall: {profile.assignedHall}</p>
-        )}
-
-        {profile.role === 'hall' && (
-          <p>Managed hall: {profile.hallAccess}</p>
-        )}
-
-        <button onClick={logoutUser}>
-          Logout
-        </button>
+        <p>Unknown account type.</p>
+        <button onClick={logoutUser}>Logout</button>
       </main>
     );
   }
 
-  // Registration page
+  // Registration
   if (page === 'register') {
     return (
       <main>
@@ -109,7 +104,7 @@ function App() {
     );
   }
 
-  // Login page
+  // Login
   return (
     <main>
       <Login />
