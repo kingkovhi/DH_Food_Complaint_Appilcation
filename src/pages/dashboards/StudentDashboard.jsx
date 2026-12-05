@@ -144,9 +144,13 @@ function StudentDashboard({ currentUser, profile, onLogout }) {
   return (
     <main>
       <header>
-        <h1>Campus Food Voice</h1>
-        <p>Student Dashboard</p>
-      </header>
+  <h1>Campus Food Voice</h1>
+  <p>Student Dashboard</p>
+
+  <button onClick={onLogout}>
+    Logout
+  </button>
+</header>
 
       <section>
         <h2>Welcome, {profile.name}</h2>
