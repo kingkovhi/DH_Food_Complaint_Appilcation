@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import Login from './pages/Login';
 import Register from './pages/Register';
+import EmailVerification from './pages/EmailVerification';
 
 import MainAdminDashboard from './pages/dashboards/MainAdminDashboard';
 import HallAdminDashboard from './pages/dashboards/HallAdminDashboard';
@@ -19,6 +20,8 @@ function App() {
     profile,
     loading,
     profileError,
+    emailVerified,
+    refreshEmailVerification,
   } = useAuth();
 
   if (loading) {
@@ -68,7 +71,18 @@ function App() {
       );
     }
 
-    // Student
+    // Students must verify their email before accessing the app
+    if (profile.role === 'student' && !emailVerified) {
+      return (
+        <EmailVerification
+          currentUser={currentUser}
+          refreshEmailVerification={refreshEmailVerification}
+          onLogout={logoutUser}
+        />
+      );
+    }
+
+    // Verified Student
     if (profile.role === 'student') {
       return (
         <StudentDashboard

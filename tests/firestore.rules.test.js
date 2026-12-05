@@ -1,5 +1,5 @@
 
-import { test, before, after, beforeEach } from 'node:test';
+import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -45,6 +45,7 @@ let peerStudentDb;
 let hallAdminDb;
 let mainAdminDb;
 let unauthenticatedDb;
+let unverifiedStudentDb;
 
 // ==========================================
 // TEST SETUP
@@ -196,13 +197,17 @@ beforeEach(async () => {
   await seedTestData();
 
   // Student accounts
-  studentDb = testEnv
-    .authenticatedContext('student-sk')
-    .firestore();
+  studentDb = testEnv.authenticatedContext('student-sk', {
+  email_verified: true,
+}).firestore();
 
-  peerStudentDb = testEnv
-    .authenticatedContext('student-peer')
-    .firestore();
+peerStudentDb = testEnv.authenticatedContext('student-peer', {
+  email_verified: true,
+}).firestore();
+
+unverifiedStudentDb = testEnv.authenticatedContext('student-sk', {
+  email_verified: false,
+}).firestore();
 
   // Administrator accounts
   hallAdminDb = testEnv
@@ -833,4 +838,90 @@ test('Unauthenticated user cannot read submissions', async () => {
   await assertFails(
     getDoc(doc(unauthenticatedDb, 'submissions', 'sk-1'))
   );
+});
+
+
+
+
+
+describe('Email verification security', () => {
+  const SK_HALL = 'Solomon Kalushi Mahlangu Hall';
+
+  test('unverified students can still read their own profile', async () => {
+    await assertSucceeds(
+      getDoc(doc(unverifiedStudentDb, 'users/student-sk'))
+    );
+  });
+
+  test('unverified students cannot read public submissions', async () => {
+    await assertFails(
+      getDoc(doc(unverifiedStudentDb, 'submissions/sk-1'))
+    );
+  });
+
+  test('unverified students cannot query the hall feed', async () => {
+    await assertFails(
+      getDocs(
+        query(
+          collection(unverifiedStudentDb, 'submissions'),
+          where('hall', '==', SK_HALL),
+          where('isDeleted', '==', false)
+        )
+      )
+    );
+  });
+
+  test('unverified students cannot read private ownership records', async () => {
+    await assertFails(
+      getDoc(
+        doc(unverifiedStudentDb, 'submissionPrivate/sk-1')
+      )
+    );
+  });
+
+  test('unverified students cannot create submissions', async () => {
+    const batch = writeBatch(unverifiedStudentDb);
+
+    batch.set(doc(unverifiedStudentDb, 'submissions/unverified-test'), {
+      hall: SK_HALL,
+      type: 'Food quality',
+      description: 'Testing unverified submission access',
+      createdAt: serverTimestamp(),
+      isDeleted: false,
+      deletedAt: null,
+    });
+
+    batch.set(
+      doc(unverifiedStudentDb, 'submissionPrivate/unverified-test'),
+      {
+        submissionId: 'unverified-test',
+        ownerUid: 'student-sk',
+        createdAt: serverTimestamp(),
+      }
+    );
+
+    await assertFails(batch.commit());
+  });
+
+  test('unverified students cannot soft-delete submissions', async () => {
+    await assertFails(
+      updateDoc(
+        doc(unverifiedStudentDb, 'submissions/sk-1'),
+        {
+          isDeleted: true,
+          deletedAt: serverTimestamp(),
+        }
+      )
+    );
+  });
+
+  test('administrators can still access submissions without verified email claims', async () => {
+    await assertSucceeds(
+      getDoc(doc(hallAdminDb, 'submissions/sk-1'))
+    );
+
+    await assertSucceeds(
+      getDoc(doc(mainAdminDb, 'users/student-sk'))
+    );
+  });
 });

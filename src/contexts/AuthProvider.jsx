@@ -1,6 +1,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { reload, getIdToken } from 'firebase/auth';
+
 import AuthContext from './AuthContext';
 import { subscribeToAuthChanges } from '../services/authService';
 import { getAccountProfile } from '../services/userService';
@@ -13,10 +15,13 @@ export function AuthProvider({ children }) {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState(null);
 
+  const [emailVerified, setEmailVerified] = useState(false);
+
   // Listen for Firebase Authentication changes.
   useEffect(() => {
     const unsubscribe = subscribeToAuthChanges((user) => {
       setCurrentUser(user);
+      setEmailVerified(user?.emailVerified === true);
       setAuthLoading(false);
     });
 
@@ -75,12 +80,33 @@ export function AuthProvider({ children }) {
     };
   }, [currentUser]);
 
+  // Refresh the user's email verification status.
+  async function refreshEmailVerification() {
+    if (!currentUser) {
+      return false;
+    }
+
+    // Reload the user's latest Firebase account information.
+    await reload(currentUser);
+
+    // Refresh the ID token so its email_verified claim is current.
+    await getIdToken(currentUser, true);
+
+    const verified = currentUser.emailVerified === true;
+
+    setEmailVerified(verified);
+
+    return verified;
+  }
+
   const value = {
     currentUser,
     profile,
     authLoading,
     profileLoading,
     profileError,
+    emailVerified,
+    refreshEmailVerification,
     loading: authLoading || profileLoading,
     isAuthenticated: currentUser !== null,
   };

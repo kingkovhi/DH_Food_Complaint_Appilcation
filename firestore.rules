@@ -49,6 +49,13 @@ service cloud.firestore {
         && userProfile().role == 'student';
     }
 
+
+function isVerifiedStudent() {
+  return isStudent()
+    && request.auth.token.email_verified == true;
+}
+
+
     // ==========================================
     // ADMIN ROLE HELPERS
     // ==========================================
@@ -251,7 +258,7 @@ service cloud.firestore {
       allow read: if signedIn()
         && (
           (
-            isStudent()
+            isVerifiedStudent()
             && resource.data.hall == userProfile().assignedHall
             && !resource.data.keys().hasAny([
             'userId',
@@ -265,7 +272,7 @@ service cloud.firestore {
       // A student creates a public submission
       // and its private ownership record together
       // in one Firestore batch.
-      allow create: if isStudent()
+      allow create: if isVerifiedStudent()
         && request.resource.data.keys().hasAll([
           'id',
           'hall',
@@ -324,8 +331,7 @@ allow update: if (
 
   // Students may only soft-delete their own submissions.
   (
-    signedIn()
-    && isStudent()
+    isVerifiedStudent()
     && resource.data.hall == userProfile().assignedHall
     && resource.data.isDeleted == false
     && exists(privateSubmissionPath(submissionId))
@@ -376,42 +382,44 @@ allow update: if (
       // Administrators can read it when authorised
       // to manage the submission's hall.
       allow read: if signedIn()
-        && (
-          resource.data.ownerUid == request.auth.uid
-          || (
-            exists(submissionPath(submissionId))
-            && canManageHall(
-              get(submissionPath(submissionId)).data.hall
-            )
-          )
-        );
-
+  && (
+    (
+      isVerifiedStudent()
+      && resource.data.ownerUid == request.auth.uid
+    )
+    || (
+      exists(submissionPath(submissionId))
+      && canManageHall(
+        get(submissionPath(submissionId)).data.hall
+      )
+    )
+  );
       // Private records are created together with
       // their corresponding public submission.
-      allow create: if signedIn()
-        && isStudent()
-        && request.resource.data.keys().hasAll([
-          'submissionId',
-          'ownerUid',
-          'createdAt'
-        ])
-        && request.resource.data.keys().hasOnly([
-          'submissionId',
-          'ownerUid',
-          'createdAt'
-        ])
-        && request.resource.data.submissionId == submissionId
-        && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.createdAt == request.time
-        // The public submission must not exist before
-// this operation. This prevents ownership claims.
-&& !exists(submissionPath(submissionId))
+  allow create: if isVerifiedStudent()
+  && request.resource.data.keys().hasAll([
+    'submissionId',
+    'ownerUid',
+    'createdAt'
+  ])
+  && request.resource.data.keys().hasOnly([
+    'submissionId',
+    'ownerUid',
+    'createdAt'
+  ])
+  && request.resource.data.submissionId == submissionId
+  && request.resource.data.ownerUid == request.auth.uid
+  && request.resource.data.createdAt == request.time
 
-// The corresponding public submission must
-// exist after the atomic batch operation.
-&& existsAfter(submissionPath(submissionId))
-&& getAfter(submissionPath(submissionId)).data.hall
-  == userProfile().assignedHall;
+  // The public submission must not exist before
+  // this operation. This prevents ownership claims.
+  && !exists(submissionPath(submissionId))
+
+  // The corresponding public submission must
+  // exist after the atomic batch operation.
+  && existsAfter(submissionPath(submissionId))
+  && getAfter(submissionPath(submissionId)).data.hall
+    == userProfile().assignedHall;
 
       // Ownership records must remain intact
       // for auditing and record-keeping.
