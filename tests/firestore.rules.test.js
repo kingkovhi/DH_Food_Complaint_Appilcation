@@ -762,6 +762,69 @@ test('Student cannot claim an existing public submission without an ownership re
 });
 
 
+test('Hall Admin cannot read another administrator profile', async () => {
+  await assertFails(
+    getDoc(doc(hallAdminDb, 'admins', 'main-admin'))
+  );
+
+  await assertFails(
+    getDoc(doc(hallAdminDb, 'admins', 'hall-admin-nm'))
+  );
+});
+
+test('Hall Admin cannot change their own hall assignment', async () => {
+  await assertFails(
+    updateDoc(doc(hallAdminDb, 'admins', 'hall-admin-sk'), {
+      hallAccess: NM_HALL,
+    })
+  );
+});
+
+test('Hall Admin cannot promote themselves to Main Admin', async () => {
+  await assertFails(
+    updateDoc(doc(hallAdminDb, 'admins', 'hall-admin-sk'), {
+      role: 'main',
+    })
+  );
+});
+
+test('Hall Admin cannot delete their own administrator profile', async () => {
+  await assertFails(
+    deleteDoc(doc(hallAdminDb, 'admins', 'hall-admin-sk'))
+  );
+});
+
+test('Main Admin cannot promote a Hall Admin to Main Admin', async () => {
+  await assertFails(
+    updateDoc(doc(mainAdminDb, 'admins', 'hall-admin-sk'), {
+      role: 'main',
+    })
+  );
+});
+
+test('Main Admin cannot change protected Hall Admin account details', async () => {
+  await assertFails(
+    updateDoc(doc(mainAdminDb, 'admins', 'hall-admin-sk'), {
+      email: 'changed@example.com',
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(mainAdminDb, 'admins', 'hall-admin-sk'), {
+      createdAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Main Admin cannot modify their own administrator profile', async () => {
+  await assertFails(
+    updateDoc(doc(mainAdminDb, 'admins', 'main-admin'), {
+      role: 'hall',
+    })
+  );
+});
+
+
 // ==========================================
 // AUTHENTICATION TEST
 // ==========================================
