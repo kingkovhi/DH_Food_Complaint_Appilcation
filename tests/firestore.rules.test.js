@@ -593,6 +593,150 @@ test('Student cannot include identifying information in public submissions', asy
   await assertFails(batch.commit());
 });
 
+
+// ==========================================
+// ADDITIONAL SECURITY TESTS
+// ==========================================
+
+test('Hall Admin cannot read private records from another hall', async () => {
+  await assertFails(
+    getDoc(doc(hallAdminDb, 'submissionPrivate', 'nm-1'))
+  );
+});
+
+test('Hall Admin cannot change original feedback content', async () => {
+  await assertFails(
+    updateDoc(doc(hallAdminDb, 'submissions', 'sk-1'), {
+      title: 'Altered feedback title',
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(hallAdminDb, 'submissions', 'sk-1'), {
+      description: 'Altered feedback description',
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(hallAdminDb, 'submissions', 'sk-1'), {
+      hall: NM_HALL,
+    })
+  );
+});
+
+test('Hall Admin cannot permanently delete a submission', async () => {
+  await assertFails(
+    deleteDoc(doc(hallAdminDb, 'submissions', 'sk-1'))
+  );
+});
+
+test('Main Admin cannot permanently delete a submission', async () => {
+  await assertFails(
+    deleteDoc(doc(mainAdminDb, 'submissions', 'sk-1'))
+  );
+});
+
+test('Student cannot modify their protected profile', async () => {
+  await assertFails(
+    updateDoc(doc(studentDb, 'users', 'student-sk'), {
+      assignedHall: NM_HALL,
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(studentDb, 'users', 'student-sk'), {
+      role: 'main',
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(studentDb, 'users', 'student-sk'), {
+      studentNumber: 'G2699999',
+    })
+  );
+});
+
+test('Student cannot change administrative moderation fields', async () => {
+  await assertFails(
+    updateDoc(doc(studentDb, 'submissions', 'sk-1'), {
+      isSeen: true,
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(studentDb, 'submissions', 'sk-1'), {
+      isReviewed: true,
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(studentDb, 'submissions', 'sk-1'), {
+      adminResponse: 'Fake administrator response',
+    })
+  );
+});
+
+test('Student cannot forge another students ownership record', async () => {
+  const batch = writeBatch(studentDb);
+
+  batch.set(doc(studentDb, 'submissions', 'forged-owner'), {
+    id: 'forged-owner',
+    hall: SK_HALL,
+    type: 'Concern',
+    title: 'Test submission',
+    description: 'Testing ownership protection.',
+    timestamp: serverTimestamp(),
+    isSeen: false,
+    isReviewed: false,
+    adminResponse: '',
+    isDeleted: false,
+    deletedAt: null,
+  });
+
+  batch.set(
+    doc(studentDb, 'submissionPrivate', 'forged-owner'),
+    {
+      submissionId: 'forged-owner',
+      ownerUid: 'student-peer',
+      createdAt: serverTimestamp(),
+    }
+  );
+
+  await assertFails(batch.commit());
+});
+
+test('Student cannot submit feedback to another dining hall', async () => {
+  const batch = writeBatch(studentDb);
+
+  batch.set(doc(studentDb, 'submissions', 'wrong-hall'), {
+    id: 'wrong-hall',
+    hall: NM_HALL,
+    type: 'Concern',
+    title: 'Wrong hall submission',
+    description: 'Testing dining hall restrictions.',
+    timestamp: serverTimestamp(),
+    isSeen: false,
+    isReviewed: false,
+    adminResponse: '',
+    isDeleted: false,
+    deletedAt: null,
+  });
+
+  batch.set(
+    doc(studentDb, 'submissionPrivate', 'wrong-hall'),
+    {
+      submissionId: 'wrong-hall',
+      ownerUid: 'student-sk',
+      createdAt: serverTimestamp(),
+    }
+  );
+
+  await assertFails(batch.commit());
+});
+
+
+
+
 // ==========================================
 // AUTHENTICATION TEST
 // ==========================================
