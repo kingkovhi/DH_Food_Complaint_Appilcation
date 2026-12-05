@@ -403,9 +403,15 @@ allow update: if (
         && request.resource.data.submissionId == submissionId
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && existsAfter(submissionPath(submissionId))
-        && getAfter(submissionPath(submissionId)).data.hall
-          == userProfile().assignedHall;
+        // The public submission must not exist before
+// this operation. This prevents ownership claims.
+&& !exists(submissionPath(submissionId))
+
+// The corresponding public submission must
+// exist after the atomic batch operation.
+&& existsAfter(submissionPath(submissionId))
+&& getAfter(submissionPath(submissionId)).data.hall
+  == userProfile().assignedHall;
 
       // Ownership records must remain intact
       // for auditing and record-keeping.

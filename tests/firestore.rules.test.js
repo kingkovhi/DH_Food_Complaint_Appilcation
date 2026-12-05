@@ -736,6 +736,31 @@ test('Student cannot submit feedback to another dining hall', async () => {
 
 
 
+test('Student cannot claim an existing public submission without an ownership record', async () => {
+  // Create an orphaned public submission using
+  // the rules-disabled test environment.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(
+      doc(db, 'submissions', 'orphan-submission'),
+      createSubmission('orphan-submission', SK_HALL)
+    );
+  });
+
+  // A student must not be allowed to claim it.
+  await assertFails(
+    setDoc(
+      doc(studentDb, 'submissionPrivate', 'orphan-submission'),
+      {
+        submissionId: 'orphan-submission',
+        ownerUid: 'student-sk',
+        createdAt: serverTimestamp(),
+      }
+    )
+  );
+});
+
 
 // ==========================================
 // AUTHENTICATION TEST
